@@ -16,7 +16,7 @@ MAX_CONTENT = 64 * 1024 * 1024
 MAX_FILES = 20_000
 MAX_TAR = MAX_CONTENT + MAX_FILES * 4096 + 10_240
 ROOT_FILES = {"index.html", "404.html", "robots.txt", "sitemap.xml", "favicon.ico", ".nojekyll", "CNAME"}
-IMAGE_FILES = {"assets/criticism-hero.jpg", "assets/criticism-hero-v2.jpg", "assets/criticism-painting.webp", "assets/criticism-canvas.webp", "assets/criticism-canvas-v2.webp"}
+IMAGE_FILES = {"assets/criticism-hero.jpg", "assets/criticism-hero-v2.jpg", "assets/criticism-painting.webp", "assets/criticism-canvas.webp", "assets/criticism-canvas-v2.webp", "assets/criticism-canvas-desktop.webp"}
 PUBLIC_DIRS = {
     "about", "assets", "contact", "criticism", "data", "export", "fonts", "institutions",
     "methodology", "museums", "narratives", "people", "records", "search", "sources",
