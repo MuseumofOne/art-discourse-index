@@ -15,8 +15,8 @@ MAX_CONTENT = 32 * 1024 * 1024
 MAX_FILES = 20_000
 ROOT_FILES = {"index.html", "404.html", "robots.txt", "sitemap.xml", "favicon.ico", ".nojekyll", "CNAME"}
 PUBLIC_DIRS = {
-    "about", "assets", "contact", "data", "export", "fonts", "institutions",
-    "methodology", "narratives", "people", "records", "search", "sources",
+    "about", "assets", "contact", "criticism", "data", "export", "fonts", "institutions",
+    "methodology", "museums", "narratives", "people", "records", "search", "sources",
 }
 PUBLIC_SUFFIXES = {
     ".bib", ".css", ".csv", ".html", ".ico", ".js", ".json", ".jsonld", ".mjs",
