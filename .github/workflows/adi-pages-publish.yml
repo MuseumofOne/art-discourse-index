@@ -1,0 +1,111 @@
+name: Publish Art Discourse Index
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Completed or finalizing private ADI ingestion workflow run ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adi-pages
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.event.repository.private == false && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - name: Verify latest eligible control run
+        id: control
+        env:
+          GH_TOKEN: ${{ secrets.ADI_CONTROL_READ_TOKEN }}
+          ADI_CONTROL_REPOSITORY: ${{ vars.ADI_CONTROL_REPOSITORY }}
+          ADI_CONTROL_BRANCH: ${{ vars.ADI_CONTROL_BRANCH || 'main' }}
+          RUN_ID: ${{ inputs.run_id }}
+        shell: bash
+        run: |
+          if [[ -z "$GH_TOKEN" || ! "$ADI_CONTROL_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ||
+                ! "$RUN_ID" =~ ^[0-9]{1,20}$ ]]; then
+            echo "::error::Set the control repository, its read credential, and a numeric control run ID."
+            exit 1
+          fi
+          for wait_number in {1..20}; do
+            run_json="$(gh api "repos/$ADI_CONTROL_REPOSITORY/actions/runs/$RUN_ID")"
+            if ! jq -e --arg repo "$ADI_CONTROL_REPOSITORY" --arg branch "$ADI_CONTROL_BRANCH" '
+              (.head_repository.full_name | ascii_downcase) == ($repo | ascii_downcase) and
+              .head_branch == $branch and .path == ".github/workflows/adi-ingest.yml" and
+              (.event == "schedule" or .event == "workflow_dispatch")' <<< "$run_json" > /dev/null; then
+              echo "::error::The workflow run is outside the authorized control release path."
+              exit 1
+            fi
+            if jq -e '.status == "completed"' <<< "$run_json" > /dev/null; then
+              break
+            fi
+            sleep 3
+          done
+          if ! jq -e '.status == "completed" and .conclusion == "success"' <<< "$run_json" > /dev/null; then
+            echo "::error::The control run has not completed successfully."
+            exit 1
+          fi
+          latest="$(gh api --method GET "repos/$ADI_CONTROL_REPOSITORY/actions/workflows/adi-ingest.yml/runs" \
+            -f branch="$ADI_CONTROL_BRANCH" -f status=success -F per_page=1 --jq '.workflow_runs[0].id')"
+          if [[ "$latest" != "$RUN_ID" ]]; then
+            echo "::error::Use the latest successful control run to prevent stale publication."
+            exit 1
+          fi
+          attempt="$(jq -er '.run_attempt | select(type == "number")' <<< "$run_json")"
+          printf 'artifact=adi-pages-release-%s-%s\n' "$RUN_ID" "$attempt" >> "$GITHUB_OUTPUT"
+      - name: Download bounded release from the private control repo
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ steps.control.outputs.artifact }}
+          repository: ${{ vars.ADI_CONTROL_REPOSITORY }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.ADI_CONTROL_READ_TOKEN }}
+          path: ${{ runner.temp }}/adi-control-release
+          digest-mismatch: error
+      - name: Verify Pages host and stage the public files
+        env:
+          PAGES_ORIGIN: ${{ steps.pages.outputs.origin }}
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          RUN_ID: ${{ inputs.run_id }}
+        shell: bash
+        run: |
+          python3 .github/scripts/adi_pages_archive.py unpack \
+            --archive "$RUNNER_TEMP/adi-control-release/adi-pages.zip" --site "$RUNNER_TEMP/adi-pages-site" \
+            --origin "$PAGES_ORIGIN" --base-path "$PAGES_BASE_PATH" --run-id "$RUN_ID"
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: ${{ runner.temp }}/adi-pages-site
+          retention-days: 1
+
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy on GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
