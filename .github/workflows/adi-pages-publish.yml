@@ -49,7 +49,7 @@ jobs:
             if ! jq -e --arg repo "$ADI_CONTROL_REPOSITORY" --arg branch "$ADI_CONTROL_BRANCH" '
               (.head_repository.full_name | ascii_downcase) == ($repo | ascii_downcase) and
               .head_branch == $branch and .path == ".github/workflows/adi-ingest.yml" and
-              (.event == "schedule" or .event == "workflow_dispatch")' <<< "$run_json" > /dev/null; then
+              (.event == "push" or .event == "schedule" or .event == "workflow_dispatch")' <<< "$run_json" > /dev/null; then
               echo "::error::The workflow run is outside the authorized control release path."
               exit 1
             fi
