@@ -5,14 +5,16 @@ import json
 import re
 import shutil
 import stat
+import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
 MAX_ARCHIVE = 8 * 1024 * 1024
-MAX_CONTENT = 32 * 1024 * 1024
+MAX_CONTENT = 64 * 1024 * 1024
 MAX_FILES = 20_000
+MAX_TAR = MAX_CONTENT + MAX_FILES * 4096 + 10_240
 ROOT_FILES = {"index.html", "404.html", "robots.txt", "sitemap.xml", "favicon.ico", ".nojekyll", "CNAME"}
 IMAGE_FILES = {"assets/criticism-hero.jpg", "assets/criticism-hero-v2.jpg", "assets/criticism-painting.webp", "assets/criticism-canvas.webp"}
 PUBLIC_DIRS = {
@@ -76,12 +78,61 @@ def pack(site, archive, metadata):
     with tempfile.TemporaryDirectory(dir=archive.parent) as directory:
         staged = Path(directory) / "release.zip"
         with ZipFile(staged, "x", compression=ZIP_DEFLATED, compresslevel=6) as release:
-            release.writestr("release.json", json.dumps(metadata, separators=(",", ":")))
-            for name in sorted(files):
-                release.write(site / name, f"site/{name}")
+            release.writestr("release.json", json.dumps({**metadata, "format": 2}, separators=(",", ":")))
+            # Compress the generated site as a stream so repeated page markup shares a dictionary.
+            with release.open("site.tar", "w") as payload, tarfile.open(fileobj=payload, mode="w|") as tar:
+                for name, size in sorted(files.items()):
+                    item = tarfile.TarInfo(name)
+                    item.size = size
+                    with (site / name).open("rb") as content:
+                        tar.addfile(item, content)
         if staged.stat().st_size > MAX_ARCHIVE:
             raise ValueError("Compressed Pages output exceeds its artifact budget")
         staged.rename(archive)
+
+
+def write_file(staged, name, incoming):
+    target = staged / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with incoming, target.open("xb") as output:
+        shutil.copyfileobj(incoming, output)
+
+
+def unpack_stream(release, names, staged):
+    if names != {"release.json", "site.tar"} or release.getinfo("site.tar").file_size > MAX_TAR:
+        raise ValueError("Invalid compressed Pages stream")
+    sizes = {}
+    total = 0
+    with release.open("site.tar") as payload, tarfile.open(fileobj=payload, mode="r|") as tar:
+        for item in tar:
+            name = item.name
+            public_name(name)
+            if item.type not in {tarfile.REGTYPE, tarfile.AREGTYPE} or name in sizes or item.size < 0:
+                raise ValueError("Unexpected Pages stream entry")
+            total += item.size
+            if len(sizes) == MAX_FILES or total > MAX_CONTENT:
+                raise ValueError("Pages output exceeds its file budget")
+            sizes[name] = item.size
+            write_file(staged, name, tar.extractfile(item))
+        while payload.read(64 * 1024):
+            pass  # Finish the member so the ZIP reader verifies its checksum.
+    check_inventory(sizes)
+
+
+def unpack_files(release, items, envelope, staged):
+    files = {}
+    for item in items:
+        if item is envelope:
+            continue
+        mode = item.external_attr >> 16
+        if not item.filename.startswith("site/") or item.is_dir() or (stat.S_IFMT(mode) not in {0, stat.S_IFREG}):
+            raise ValueError("Unexpected Pages archive entry")
+        name = item.filename.removeprefix("site/")
+        public_name(name)
+        files[name] = item
+    check_inventory({name: item.file_size for name, item in files.items()})
+    for name, item in files.items():
+        write_file(staged, name, release.open(item))
 
 
 def unpack(archive, site, metadata):
@@ -94,27 +145,18 @@ def unpack(archive, site, metadata):
         if len(names) != len(items) or "release.json" not in names:
             raise ValueError("Invalid Pages archive inventory")
         envelope = release.getinfo("release.json")
-        if envelope.file_size > 1024 or json.loads(release.read(envelope)) != metadata:
+        if envelope.file_size > 1024:
+            raise ValueError("Unexpected Pages archive envelope")
+        identity = json.loads(release.read(envelope))
+        if identity not in (metadata, {**metadata, "format": 2}):
             raise ValueError("Archive identity does not match the configured Pages site and run")
-        files = {}
-        for item in items:
-            if item is envelope:
-                continue
-            mode = item.external_attr >> 16
-            if not item.filename.startswith("site/") or item.is_dir() or (stat.S_IFMT(mode) not in {0, stat.S_IFREG}):
-                raise ValueError("Unexpected Pages archive entry")
-            name = item.filename.removeprefix("site/")
-            public_name(name)
-            files[name] = item
-        check_inventory({name: item.file_size for name, item in files.items()})
         with tempfile.TemporaryDirectory(dir=site.parent) as directory:
             staged = Path(directory) / "site"
             staged.mkdir()
-            for name, item in files.items():
-                target = staged / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with release.open(item) as incoming, target.open("xb") as output:
-                    shutil.copyfileobj(incoming, output)
+            if identity["format"] == 2:
+                unpack_stream(release, names, staged)
+            else:
+                unpack_files(release, items, envelope, staged)
             staged.rename(site)
 
 
