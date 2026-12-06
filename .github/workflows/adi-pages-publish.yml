@@ -62,8 +62,15 @@ jobs:
             echo "::error::The control run has not completed successfully."
             exit 1
           fi
-          latest="$(gh api --method GET "repos/$ADI_CONTROL_REPOSITORY/actions/workflows/adi-ingest.yml/runs" \
-            -f branch="$ADI_CONTROL_BRANCH" -f status=success -F per_page=1 --jq '.workflow_runs[0].id')"
+          # The workflow list can lag behind the completed run endpoint.
+          for wait_number in {1..7}; do
+            latest="$(gh api --method GET "repos/$ADI_CONTROL_REPOSITORY/actions/workflows/adi-ingest.yml/runs" \
+              -f branch="$ADI_CONTROL_BRANCH" -f status=success -F per_page=1 --jq '.workflow_runs[0].id')"
+            if [[ "$latest" == "$RUN_ID" || "$wait_number" == 7 ]]; then
+              break
+            fi
+            sleep 4
+          done
           if [[ "$latest" != "$RUN_ID" ]]; then
             echo "::error::Use the latest successful control run to prevent stale publication."
             exit 1
