@@ -14,7 +14,7 @@ MAX_ARCHIVE = 8 * 1024 * 1024
 MAX_CONTENT = 32 * 1024 * 1024
 MAX_FILES = 20_000
 ROOT_FILES = {"index.html", "404.html", "robots.txt", "sitemap.xml", "favicon.ico", ".nojekyll", "CNAME"}
-IMAGE_FILES = {"assets/criticism-hero.jpg"}
+IMAGE_FILES = {"assets/criticism-hero.jpg", "assets/criticism-hero-v2.jpg"}
 PUBLIC_DIRS = {
     "about", "assets", "contact", "criticism", "data", "export", "fonts", "institutions",
     "methodology", "museums", "narratives", "people", "records", "search", "sources",
