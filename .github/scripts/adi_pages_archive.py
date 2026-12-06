@@ -14,6 +14,7 @@ MAX_ARCHIVE = 8 * 1024 * 1024
 MAX_CONTENT = 32 * 1024 * 1024
 MAX_FILES = 20_000
 ROOT_FILES = {"index.html", "404.html", "robots.txt", "sitemap.xml", "favicon.ico", ".nojekyll", "CNAME"}
+IMAGE_FILES = {"assets/criticism-hero.jpg"}
 PUBLIC_DIRS = {
     "about", "assets", "contact", "criticism", "data", "export", "fonts", "institutions",
     "methodology", "museums", "narratives", "people", "records", "search", "sources",
@@ -28,7 +29,7 @@ def public_name(name):
     parts = name.split("/")
     if any(not re.fullmatch(r"[A-Za-z0-9_.~:-]{1,255}", part) or part in {".", ".."} for part in parts):
         raise ValueError("Invalid Pages archive pathname")
-    if len(parts) == 1 and name in ROOT_FILES:
+    if name in ROOT_FILES or name in IMAGE_FILES:
         return
     if (len(parts) < 2 or parts[0] not in PUBLIC_DIRS or any(part.startswith(".") for part in parts)
             or PurePosixPath(name).suffix not in PUBLIC_SUFFIXES):
