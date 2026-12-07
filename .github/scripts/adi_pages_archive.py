@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
-MAX_ARCHIVE = 8 * 1024 * 1024
+MAX_ARCHIVE = 16 * 1024 * 1024
 MAX_CONTENT = 64 * 1024 * 1024
 MAX_FILES = 20_000
 MAX_TAR = MAX_CONTENT + MAX_FILES * 4096 + 10_240
