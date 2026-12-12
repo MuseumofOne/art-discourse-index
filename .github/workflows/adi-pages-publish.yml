@@ -62,20 +62,34 @@ jobs:
             echo "::error::The control run has not completed successfully."
             exit 1
           fi
-          # The workflow list can lag behind the completed run endpoint.
+          attempt="$(jq -er '.run_attempt | select(type == "number")' <<< "$run_json")"
+          # The workflow list can lag, and a successful dedupe skip has no release.
           for wait_number in {1..7}; do
-            latest="$(gh api --method GET "repos/$ADI_CONTROL_REPOSITORY/actions/workflows/adi-ingest.yml/runs" \
-              -f branch="$ADI_CONTROL_BRANCH" -f status=success -F per_page=1 --jq '.workflow_runs[0].id')"
-            if [[ "$latest" == "$RUN_ID" || "$wait_number" == 7 ]]; then
+            recent="$(gh api --method GET "repos/$ADI_CONTROL_REPOSITORY/actions/workflows/adi-ingest.yml/runs" \
+              -f branch="$ADI_CONTROL_BRANCH" -f status=success -F per_page=10 \
+              --jq '.workflow_runs[] | [.id, .run_attempt] | @tsv')"
+            latest=""
+            latest_attempt=""
+            while IFS=$'\t' read -r candidate candidate_attempt; do
+              [[ "$candidate" =~ ^[0-9]{1,20}$ && "$candidate_attempt" =~ ^[0-9]{1,8}$ ]] || continue
+              artifact="adi-pages-release-$candidate-$candidate_attempt"
+              found="$(gh api --method GET "repos/$ADI_CONTROL_REPOSITORY/actions/runs/$candidate/artifacts" \
+                -f name="$artifact" -F per_page=1 --jq '.artifacts[] | select(.expired == false) | .name')"
+              if [[ "$found" == "$artifact" ]]; then
+                latest="$candidate"
+                latest_attempt="$candidate_attempt"
+                break
+              fi
+            done <<< "$recent"
+            if [[ "$latest" == "$RUN_ID" && "$latest_attempt" == "$attempt" ]] || [[ "$wait_number" == 7 ]]; then
               break
             fi
             sleep 4
           done
-          if [[ "$latest" != "$RUN_ID" ]]; then
-            echo "::error::Use the latest successful control run to prevent stale publication."
+          if [[ "$latest" != "$RUN_ID" || "$latest_attempt" != "$attempt" ]]; then
+            echo "::error::Use the latest successful control release to prevent stale publication."
             exit 1
           fi
-          attempt="$(jq -er '.run_attempt | select(type == "number")' <<< "$run_json")"
           printf 'artifact=adi-pages-release-%s-%s\n' "$RUN_ID" "$attempt" >> "$GITHUB_OUTPUT"
       - name: Download bounded release from the private control repo
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
