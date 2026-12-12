@@ -12,8 +12,8 @@ from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
 MAX_ARCHIVE = 16 * 1024 * 1024
-MAX_CONTENT = 64 * 1024 * 1024
-MAX_FILES = 20_000
+MAX_CONTENT = 80 * 1024 * 1024
+MAX_FILES = 24_000
 MAX_TAR = MAX_CONTENT + MAX_FILES * 4096 + 10_240
 ROOT_FILES = {"index.html", "404.html", "robots.txt", "sitemap.xml", "favicon.ico", ".nojekyll", "CNAME"}
 IMAGE_FILES = {"assets/criticism-hero.jpg", "assets/criticism-hero-v2.jpg", "assets/criticism-painting.webp", "assets/criticism-canvas.webp", "assets/criticism-canvas-v2.webp", "assets/criticism-canvas-desktop.webp"}
@@ -56,11 +56,17 @@ def release_metadata(options):
     }
 
 
+def check_budget(file_count, total_bytes):
+    if file_count > MAX_FILES:
+        raise ValueError(f"Pages output has {file_count:,} files; limit is {MAX_FILES:,}")
+    if total_bytes > MAX_CONTENT:
+        raise ValueError(f"Pages output has {total_bytes:,} expanded bytes; limit is {MAX_CONTENT:,}")
+
+
 def check_inventory(sizes):
     if "index.html" not in sizes or "sitemap.xml" not in sizes:
         raise ValueError("Missing required Pages output")
-    if len(sizes) > MAX_FILES or sum(sizes.values()) > MAX_CONTENT:
-        raise ValueError("Pages output exceeds its file budget")
+    check_budget(len(sizes), sum(sizes.values()))
 
 
 def pack(site, archive, metadata):
@@ -110,8 +116,7 @@ def unpack_stream(release, names, staged):
             if item.type not in {tarfile.REGTYPE, tarfile.AREGTYPE} or name in sizes or item.size < 0:
                 raise ValueError("Unexpected Pages stream entry")
             total += item.size
-            if len(sizes) == MAX_FILES or total > MAX_CONTENT:
-                raise ValueError("Pages output exceeds its file budget")
+            check_budget(len(sizes) + 1, total)
             sizes[name] = item.size
             write_file(staged, name, tar.extractfile(item))
         while payload.read(64 * 1024):
